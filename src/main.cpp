@@ -1,5 +1,7 @@
 // clang-format off
 #include <glm/detail/qualifier.hpp>
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
 #include <glm/ext/quaternion_geometric.hpp>
 #include <glm/ext/quaternion_transform.hpp>
 #include <glm/ext/vector_float3.hpp>
@@ -14,238 +16,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <filesystem>
 // clang-format on
 using namespace std;
 
-class Mesh
-{
-public:
-  vector<glm::vec3> vertices;
-  vector<glm::vec3> originalVertices;
-  vector<glm::ivec3> faces;
-
-  int loadMesh(const std::string &filepath)
-  {
-    cout << "Loading file: " << filepath << endl;
-    ifstream file(filepath);
-    if (!file.is_open())
-    {
-      cout << "Failed to open file: " << filepath << endl;
-      return 1;
-    }
-
-    string line;
-    while (getline(file, line))
-    {
-      istringstream ss(line);
-      string prefix;
-      ss >> prefix;
-
-      if (prefix == "v")
-      {
-        float x, y, z;
-        if (ss >> x >> y >> z)
-        {
-          this->vertices.push_back(glm::vec3(x, y, z));
-          this->originalVertices.push_back(glm::vec3(x, y, z));
-        }
-      }
-      else if (prefix == "f")
-      {
-        string v1, v2, v3;
-        if (ss >> v1 >> v2 >> v3)
-        {
-          int idx1 = stoi(v1.substr(0, v1.find('/')));
-          int idx2 = stoi(v2.substr(0, v2.find('/')));
-          int idx3 = stoi(v3.substr(0, v3.find('/')));
-          this->faces.push_back(glm::ivec3(idx1 - 1, idx2 - 1, idx3 - 1));
-        }
-      }
-    }
-    cout << "Loaded " << vertices.size() << " vertices, " << faces.size()
-         << " faces" << endl;
-    return 0;
-  }
-  virtual void rotateMesh(float angle, glm::vec3 axis)
-  {
-    glm::mat4 rotationMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(angle), axis);
-    for (int i = 0; i < vertices.size(); i++)
-    {
-      glm::vec4 rotatedVertex = rotationMatrix * glm::vec4(vertices[i], 1.0f);
-      vertices[i] = glm::vec3(rotatedVertex);
-      originalVertices[i] = glm::vec3(rotatedVertex);
-    }
-  }
-  virtual void moveMeshFor(glm::vec3 m)
-  {
-    for (int i = 0; i < vertices.size(); i++)
-    {
-      vertices[i] += m;
-    }
-  }
-  virtual void moveMeshTo(glm::vec3 m)
-  {
-    for (int i = 0; i < vertices.size(); i++)
-    {
-      vertices[i] = originalVertices[i] + m;
-    }
-  }
-  virtual void scaleMesh(float s)
-  {
-    for (int i = 0; i < vertices.size(); i++)
-    {
-      vertices[i].x *= s;
-      vertices[i].y *= s;
-      vertices[i].z *= s;
-    }
-    originalVertices = vertices;
-  }
-  virtual void orientMesh(float angleRad, glm::vec3 axis, glm::vec3 pos)
-  {
-    glm::mat4 R = glm::rotate(glm::mat4(1.0f), angleRad, axis);
-    for (int i = 0; i < vertices.size(); i++)
-    {
-      vertices[i] = glm::vec3(R * glm::vec4(originalVertices[i], 1.0f)) + pos;
-    }
-  }
-};
-
-class Line : public Mesh
-
-{
-
-public:
-  Line(glm::vec3 a, glm::vec3 b)
-  {
-    vertices.push_back(a);
-    vertices.push_back(b);
-    faces.push_back(glm::ivec3(0, 0, 1));
-  }
-};
-
-class CoordiateSystem : public Mesh
-{
-public:
-  CoordiateSystem()
-  {
-    vertices.push_back(glm::vec3(0.0f, 0.0f, 0.0f));
-    vertices.push_back(glm::vec3(0.0f, 0.0f, 10.0f));
-    vertices.push_back(glm::vec3(0.0f, 10.0f, 0.0f));
-    vertices.push_back(glm::vec3(10.0f, 0.0f, 0.0f));
-    faces.push_back(glm::ivec3(0, 0, 1));
-    faces.push_back(glm::ivec3(0, 0, 2));
-    faces.push_back(glm::ivec3(0, 0, 3));
-  }
-};
-
-class SplineCurve : public Mesh
-{
-public:
-  vector<glm::vec3> controlPoints;
-  vector<glm::vec3> linePoints;
-  vector<glm::vec3> goalOrientations;
-  vector<glm::vec3> rotationAxes;
-  vector<float> rotationAngles;
-  vector<glm::vec3> secondDer;
-  SplineCurve()
-  {
-    controlPoints = vector<glm::vec3>();
-  }
-
-  int loadControlPoints(const std::string &filepath)
-  {
-    cout << "Loading file: " << filepath << endl;
-    ifstream file(filepath);
-    if (!file.is_open())
-    {
-      cout << "Failed to open file: " << filepath << endl;
-      return 1;
-    }
-
-    string line;
-    while (getline(file, line))
-    {
-      istringstream ss(line);
-      float x, y, z;
-      ss >> x >> y >> z;
-
-      controlPoints.push_back(glm::vec3(x, z, y));
-    }
-    cout << "Loaded " << controlPoints.size() << " control points" << endl;
-    return 0;
-  }
-  int createSplineCurve()
-  {
-    for (int i = 1; i < controlPoints.size() - 2; i++)
-    {
-      for (float t = 0; t <= 1; t += 0.01)
-      {
-        glm::vec4 t_mat = glm::vec4(t * t * t, t * t, t, 1);
-        glm::mat4 matrix = glm::mat4(
-            -1.0f, 3.0f, -3.0f, 1.0f,
-            3.0f, -6.0f, 3.0f, 0.0f,
-            -3.0f, 0.0f, 3.0f, 0.0f,
-            1.0f, 4.0f, 1.0f, 0.0f);
-
-        glm::mat4x3 r = glm::mat4x3(controlPoints[i - 1].x, controlPoints[i - 1].y, controlPoints[i - 1].z,
-                                    controlPoints[i].x, controlPoints[i].y, controlPoints[i].z,
-                                    controlPoints[i + 1].x, controlPoints[i + 1].y, controlPoints[i + 1].z,
-                                    controlPoints[i + 2].x, controlPoints[i + 2].y, controlPoints[i + 2].z);
-        glm::vec3 p = t_mat * (1.0f / 6.0f) * glm::transpose(matrix) * glm::transpose(r);
-        linePoints.push_back(p);
-
-        glm::vec3 t_tangent = glm::vec3(t * t, t, 1.0f);
-        glm::mat3x4 mat_d = glm::mat3x4(-1.0f, 3.0f, -3.0f, 1.0f,
-                                        2.0f, -4.0f, 2.0f, 0.0f,
-                                        -1.0f, 0.0f, 1.0f, 0.0f);
-        glm::vec3 tangent = t_tangent * (1.0f / 2.0f) * glm::transpose(mat_d) * glm::transpose(r);
-        goalOrientations.push_back(tangent);
-
-        glm::vec2 t_sec_d = glm::vec2(2 * t, 1.0f);
-        glm::mat2x4 mat_sec_d = glm::mat2x4(-1.0f, 3.0f, -3.0f, 1.0f,
-                                            2.0f, -4.0f, 2.0f, 0.0f);
-        glm::vec3 p_sec_d = t_sec_d * (1.0f / 2.0f) * glm::transpose(mat_sec_d) * glm::transpose(r);
-        secondDer.push_back(p_sec_d);
-      }
-    }
-
-    return 0;
-  }
-  int loadSplineCurve(const std::string &filepath)
-  {
-    int res = loadControlPoints(filepath);
-    int create = createSplineCurve();
-    if (res != 0)
-      return res;
-    if (controlPoints.size() < 4)
-    {
-      cout << "Need at least 4 control points, got " << controlPoints.size() << endl;
-      return 1;
-    }
-    /* for (int i = 0; i < controlPoints.size() - 1; i++)
-     {
-       vertices.push_back(controlPoints[i]);
-       vertices.push_back(controlPoints[i + 1]);
-       vertices.push_back(controlPoints[i + 1]);
-
-       faces.push_back(glm::ivec3(3 * i, 3 * i + 1, 3 * i + 2));
-     }*/
-    for (int i = 0; i < linePoints.size() - 1; i++)
-    {
-      cout << "Line point " << i << ": " << linePoints[i].x << ", " << linePoints[i].y << ", " << linePoints[i].z << endl;
-    }
-    for (int i = 0; i < linePoints.size() - 1; i++)
-    {
-      vertices.push_back(linePoints[i]);
-      vertices.push_back(linePoints[i + 1]);
-      vertices.push_back(linePoints[i + 1]);
-
-      faces.push_back(glm::ivec3(3 * i, 3 * i + 1, 3 * i + 2));
-    }
-
-    return 0;
-  }
-};
 class Camera
 {
 public:
@@ -266,6 +40,8 @@ public:
     front = glm::normalize(looking_at - eye);
 
     right = glm::normalize(glm::cross(front, this->up));
+    pitch = glm::degrees(asin(front.y));
+    yaw = glm::degrees(atan2(front.z, front.x));
   }
 
   void moveCameraInDirection(float frontspeed, float rightspeed, float upspeed,
@@ -303,99 +79,72 @@ public:
 class Scene
 {
 public:
-  vector<Mesh> staticMeshes;
-
-  vector<float> sceneVertices;
-  vector<unsigned int> sceneFaces;
+  // particle system
+  glm::vec3 position;
+  glm::vec3 expulsionDirection;
+  float spread;
+  float gravity;
+  float TTL;
   Camera *camera;
-  Scene(Camera *camera) { this->camera = camera; }
-  void addToScene(Mesh &mesh)
+  vector<float> x;
+  vector<float> y;
+  vector<float> z;
+  vector<float> vx;
+  vector<float> vy;
+  vector<float> vz;
+  vector<float> time;
+  Scene(Camera *camera, glm::vec3 position, glm::vec3 expulsionDirection, float spread, float gravity, float TTL)
   {
-    unsigned int offset = sceneVertices.size() / 6; // 6 = 3 pozicije + 3 boje
+    this->camera = camera;
+    this->position = position;
+    this->expulsionDirection = expulsionDirection;
+    this->spread = spread;
+    this->gravity = gravity;
+    this->TTL = TTL;
+  }
+  void createParticle()
+  {
+    x.push_back(position.x);
+    y.push_back(position.y);
+    z.push_back(position.z);
 
-    for (int j = 0; j < mesh.vertices.size(); j++)
+    vx.push_back(expulsionDirection.x + ((rand() % 100) / 100.0f - 0.5f) * spread);
+    vy.push_back(expulsionDirection.y + ((rand() % 100) / 100.0f - 0.5f) * spread);
+    vz.push_back(expulsionDirection.z + ((rand() % 100) / 100.0f - 0.5f) * spread);
+    time.push_back(0.0f);
+  }
+  void updateScene(float deltaTime)
+  {
+    for (int i = 0; i < x.size(); i++)
     {
-
-      sceneVertices.push_back(mesh.vertices[j].x);
-      sceneVertices.push_back(mesh.vertices[j].y);
-      sceneVertices.push_back(mesh.vertices[j].z);
-
-      sceneVertices.push_back(1.0f);
-      sceneVertices.push_back(1.0f);
-      sceneVertices.push_back(1.0f);
+      vy[i] -= gravity * deltaTime;
+      x[i] += vx[i] * deltaTime;
+      y[i] += vy[i] * deltaTime;
+      z[i] += vz[i] * deltaTime;
+      time[i] += deltaTime;
     }
-
-    for (int j = 0; j < mesh.faces.size(); j++)
+    for (int i = (int)x.size() - 1; i >= 0; i--)
     {
-      sceneFaces.push_back(offset + mesh.faces[j].x);
-      sceneFaces.push_back(offset + mesh.faces[j].y);
-      sceneFaces.push_back(offset + mesh.faces[j].z);
-    }
-  }
-
-  void addToStaticScene(Mesh &mesh)
-  {
-    staticMeshes.push_back(mesh);
-    this->addToScene(mesh);
-  }
-  void clearVerticiesAndFaces()
-  {
-    sceneVertices.clear();
-    sceneFaces.clear();
-  }
-
-  unsigned int offset = 0;
-  template <typename T>
-  void updateVerticiesAndFaces(vector<T> &meshes)
-  {
-
-    for (int i = 0; i < meshes.size(); i++)
-    {
-      for (int j = 0; j < meshes[i].vertices.size(); j++)
+      if (time[i] > TTL)
       {
-        // x
-        sceneVertices.push_back(meshes[i].vertices[j].x);
-        // y
-        sceneVertices.push_back(meshes[i].vertices[j].y);
-        // z
-        sceneVertices.push_back(meshes[i].vertices[j].z);
-
-        // r
-        sceneVertices.push_back(1.0f);
-        // g
-        sceneVertices.push_back(1.0f);
-        // b
-        sceneVertices.push_back(1.0f);
+        x.erase(x.begin() + i);
+        y.erase(y.begin() + i);
+        z.erase(z.begin() + i);
+        vx.erase(vx.begin() + i);
+        vy.erase(vy.begin() + i);
+        vz.erase(vz.begin() + i);
+        time.erase(time.begin() + i);
       }
-      for (int j = 0; j < meshes[i].faces.size(); j++)
-      {
-        // f_v1
-        sceneFaces.push_back(offset + meshes[i].faces[j].x);
-        // f_v2
-        sceneFaces.push_back(offset + meshes[i].faces[j].y);
-        // f_v3
-        sceneFaces.push_back(offset + meshes[i].faces[j].z);
-      }
-
-      offset += meshes[i].vertices.size();
     }
-  }
-  void updateScene()
-  {
-    clearVerticiesAndFaces();
-
-    offset = 0;
-
-    this->updateVerticiesAndFaces(staticMeshes);
-
-    offset = 0;
   }
 };
 
 // loadaj shader
 unsigned int make_module(const std::string &filepath,
                          unsigned int module_type)
+
 {
+
   std::ifstream file;
   std::stringstream bufferedLines;
   std::string line;
@@ -452,28 +201,34 @@ unsigned int make_shader(const std::string &vertex_filepath,
   return shader;
 }
 
+GLuint loadBMP(const char *path)
+{
+  int w, h, channels;
+  stbi_set_flip_vertically_on_load(1);                        
+  unsigned char *data = stbi_load(path, &w, &h, &channels, 4); 
+  if (!data)
+  {
+    printf("Cannot load %s\n", path);
+    return 0;
+  }
+
+  GLuint tex;
+  glGenTextures(1, &tex);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+  glGenerateMipmap(GL_TEXTURE_2D);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+  stbi_image_free(data);
+  return tex;
+}
 int main()
 {
   Camera camera(glm::vec3(50.0f, 50.0f, 50.0f), glm::vec3(0.0f, 0.0f, 0.0f),
                 glm::vec3(0.0f, 1.0f, 0.0f));
 
-  Scene scene(&camera);
-  // 0
-  CoordiateSystem cor;
-  scene.addToStaticScene(cor);
-
-  // 1
-  SplineCurve spline;
-  spline.loadSplineCurve("../src/splines/spline1.txt");
-  scene.addToStaticScene(spline);
-  // 2
-  Line line(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(10.0f, 10.0f, 10.0f));
-  scene.addToStaticScene(line);
-  // 3
-  Mesh ship;
-  ship.loadMesh("../src/objects/Ncc.obj");
-  ship.scaleMesh(5.0f);
-  scene.addToStaticScene(ship);
+  Scene scene(&camera, glm::vec3(0.0f, 10.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 100, 100.0f, 5.0f);
 
   if (!glfwInit())
     return -1;
@@ -487,33 +242,46 @@ int main()
     glfwTerminate();
     return -1;
   }
+  // init texture shader
+  unsigned int billboardShader =
+      make_shader("./src/shaders/billboard.vert", "./src/shaders/billboard.frag");
+  GLuint billboardTex = loadBMP("./src/textures/snow.bmp");
 
-  unsigned int shader =
-      make_shader("../src/shaders/shader.vert", "../src/shaders/shader.frag");
-
-  glUseProgram(shader);
-
-  glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+  float quad[] = {-0.5f, -0.5f, 0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f};
+  unsigned int billVAO, billVBO;
+  glGenVertexArrays(1, &billVAO);
+  glGenBuffers(1, &billVBO);
+  glBindVertexArray(billVAO);
+  glBindBuffer(GL_ARRAY_BUFFER, billVBO);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)0);
+  glEnableVertexAttribArray(0);
+  glBindVertexArray(0);
+  float globalTime = 0.0f;
   float moveSpeed;
-  unsigned int VAO, VBO, EBO;
   double xPrev = 1920.0 / 2;
   double yPrev = 1080.0 / 2;
   double sensitivity = 0.09;
   bool pause = false;
-  glGenVertexArrays(1, &VAO);
-  glGenBuffers(1, &VBO);
-  glGenBuffers(1, &EBO);
-  int frameCount = 0;
+  glfwGetCursorPos(window, &xPrev, &yPrev); 
   while (!glfwWindowShouldClose(window))
   {
     static double lastTime = glfwGetTime();
     double now = glfwGetTime();
     double deltaTime = now - lastTime;
-    moveSpeed = 0.08;
+    moveSpeed = 0.8;
 
     if (glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS)
     {
-      moveSpeed = 0.06;
+      moveSpeed = 0.6;
+    }
+    if (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS)
+    {
+      pause = true;
+    }    
+    if (glfwGetKey(window, GLFW_KEY_O) == GLFW_PRESS)
+    {
+      pause = false;
     }
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
     {
@@ -557,86 +325,61 @@ int main()
     xPrev = xpos;
     yPrev = ypos;
 
-    if (dx != 0 or dy != 0)
+    if (glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED &&
+        (dx != 0 or dy != 0))
     {
       camera.rotate(sensitivity * dx, -sensitivity * dy);
     }
     glm::mat4 view = glm::lookAt(camera.eye, camera.looking_at, camera.up);
     glm::mat4 projection =
-        glm::perspective(glm::radians(45.0f), 1920.0f / 1080.0f, 0.1f, 100.0f);
-    glUniformMatrix4fv(glGetUniformLocation(shader, "view"), 1, GL_FALSE,
-                       glm::value_ptr(view));
-    glUniformMatrix4fv(glGetUniformLocation(shader, "projection"), 1, GL_FALSE,
-                       glm::value_ptr(projection));
-
-    glBindVertexArray(VAO);
-    glBindBuffer(GL_ARRAY_BUFFER, VBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * scene.sceneVertices.size(),
-                 scene.sceneVertices.data(), GL_STATIC_DRAW);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-                 sizeof(unsigned int) * scene.sceneFaces.size(),
-                 scene.sceneFaces.data(), GL_STATIC_DRAW);
-
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
-                          (void *)0);
-    glEnableVertexAttribArray(0);
-
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
-                          (void *)(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
+        glm::perspective(glm::radians(45.0f), 1920.0f / 1080.0f, 0.1f, 1000000.0f);
 
     glBindVertexArray(0);
     glEnable(GL_DEPTH_TEST);
     glfwPollEvents();
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glUseProgram(shader);
 
     lastTime = now;
 
     if (pause == false)
     {
-      glm::vec3 w = spline.goalOrientations[frameCount % spline.goalOrientations.size()];
-      glm::vec3 orient = 1 / 3.0f * w;
-      glm::vec3 pos = spline.linePoints[frameCount % spline.linePoints.size()];
-      scene.staticMeshes[2].vertices[1] = orient + pos;
-      scene.staticMeshes[2].vertices[0] = -orient + pos;
+      if (globalTime > 0.03f)
+      {
+        scene.createParticle();
+        globalTime = 0.0f;
+      }
 
-      glm::vec3 initialOrientation = glm::vec3(1.0f, 0.0f, 0.0f);
-      glm::vec3 dir = glm::normalize(orient);
-
-      float d = glm::dot(initialOrientation, dir);
-      float angle = glm::acos(d);
-      glm::vec3 axis = glm::cross(initialOrientation, dir);
-
-      scene.staticMeshes[3].orientMesh(angle, glm::normalize(axis), pos);
-
-      // transformirane koordinate sustava
-      glm::vec3 localPoint = glm::vec3(1.0f, 1.0f, 2.0f);
-
-      glm::vec3 u = glm::cross(w, spline.secondDer[frameCount % spline.secondDer.size()]);
-      glm::vec3 v = glm::cross(w, u);
-      glm::mat3x3 R = glm::mat3x3(glm::normalize(u), glm::normalize(v), glm::normalize(w));
-
-      glm::vec3 globalPoint = R * localPoint+pos;
-      printf("Local point: %f, %f, %f", localPoint.x, localPoint.y, localPoint.z);
-      printf(" Global point: %f, %f, %f\n", globalPoint.x, globalPoint.y, globalPoint.z);
-      frameCount++;
+      scene.updateScene(deltaTime);
+      globalTime += deltaTime;
     }
-    scene.updateScene();
-    
-    glBindVertexArray(VAO);
-    
-    glDrawElements(GL_TRIANGLES, scene.sceneFaces.size(), GL_UNSIGNED_INT, 0);
+
+    glUseProgram(billboardShader);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glUniformMatrix4fv(glGetUniformLocation(billboardShader, "view"), 1, GL_FALSE,
+                       glm::value_ptr(view));
+    glUniformMatrix4fv(glGetUniformLocation(billboardShader, "projection"), 1, GL_FALSE,
+                       glm::value_ptr(projection));
+      glUniform3fv(glGetUniformLocation(billboardShader, "eye"), 1, glm::value_ptr(camera.eye));
+    glUniform2f(glGetUniformLocation(billboardShader, "size"), 5.0f, 5.0f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, billboardTex);
+    glBindVertexArray(billVAO);
+    for (int i = 0; i < scene.x.size(); i++)
+    {
+      glUniform3f(glGetUniformLocation(billboardShader, "center"), scene.x[i],
+                  scene.y[i],
+                  scene.z[i]);
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
 
     glfwSwapBuffers(window);
   }
 
-  glDeleteVertexArrays(1, &VAO);
-  glDeleteBuffers(1, &VBO);
-  glDeleteBuffers(1, &EBO);
-  glDeleteProgram(shader);
+  glDeleteVertexArrays(1, &billVAO);
+  glDeleteBuffers(1, &billVBO);
+  glDeleteTextures(1, &billboardTex);
+  glDeleteProgram(billboardShader);
   glfwTerminate();
   return 0;
 }
