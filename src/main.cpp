@@ -80,60 +80,80 @@ class Scene
 {
 public:
   // particle system
-  glm::vec3 position;
+  vector<glm::vec3> positions;
   glm::vec3 expulsionDirection;
   float spread;
   float gravity;
   float TTL;
   Camera *camera;
-  vector<float> x;
-  vector<float> y;
-  vector<float> z;
-  vector<float> vx;
-  vector<float> vy;
-  vector<float> vz;
-  vector<float> time;
-  Scene(Camera *camera, glm::vec3 position, glm::vec3 expulsionDirection, float spread, float gravity, float TTL)
+  vector<vector<float>> x;
+  vector<vector<float>> y;
+  vector<vector<float>> z;
+  vector<vector<float>> vx;
+  vector<vector<float>> vy;
+  vector<vector<float>> vz;
+  vector<vector<float>> time;
+
+  Scene(Camera *camera, vector<glm::vec3> positions, glm::vec3 expulsionDirection, float spread, float gravity, float TTL)
   {
     this->camera = camera;
-    this->position = position;
+    this->positions = positions;
     this->expulsionDirection = expulsionDirection;
     this->spread = spread;
     this->gravity = gravity;
     this->TTL = TTL;
+    for (int i = 0; i < positions.size(); i++)
+    {
+      x.push_back(vector<float>());
+      y.push_back(vector<float>());
+      z.push_back(vector<float>());
+      vx.push_back(vector<float>());
+      vy.push_back(vector<float>());
+      vz.push_back(vector<float>());
+      time.push_back(vector<float>());
+    }
   }
   void createParticle()
   {
-    x.push_back(position.x);
-    y.push_back(position.y);
-    z.push_back(position.z);
 
-    vx.push_back(expulsionDirection.x + ((rand() % 100) / 100.0f - 0.5f) * spread);
-    vy.push_back(expulsionDirection.y + ((rand() % 100) / 100.0f - 0.5f) * spread);
-    vz.push_back(expulsionDirection.z + ((rand() % 100) / 100.0f - 0.5f) * spread);
-    time.push_back(0.0f);
+    for (int i = 0; i < positions.size(); i++)
+    {
+
+      x[i].push_back(positions[i].x);
+      y[i].push_back(positions[i].y);
+      z[i].push_back(positions[i].z);
+
+      vx[i].push_back(expulsionDirection.x + ((rand() % 100) / 100.0f - 0.5f) * spread);
+      vy[i].push_back(expulsionDirection.y + ((rand() % 100) / 100.0f - 0.5f) * spread);
+      vz[i].push_back(expulsionDirection.z + ((rand() % 100) / 100.0f - 0.5f) * spread);
+      time[i].push_back(0.0f);
+    }
   }
   void updateScene(float deltaTime)
   {
     for (int i = 0; i < x.size(); i++)
     {
-      vy[i] -= gravity * deltaTime;
-      x[i] += vx[i] * deltaTime;
-      y[i] += vy[i] * deltaTime;
-      z[i] += vz[i] * deltaTime;
-      time[i] += deltaTime;
-    }
-    for (int i = (int)x.size() - 1; i >= 0; i--)
-    {
-      if (time[i] > TTL)
+
+      for (int j = 0; j < x[i].size(); j++)
       {
-        x.erase(x.begin() + i);
-        y.erase(y.begin() + i);
-        z.erase(z.begin() + i);
-        vx.erase(vx.begin() + i);
-        vy.erase(vy.begin() + i);
-        vz.erase(vz.begin() + i);
-        time.erase(time.begin() + i);
+        vy[i][j] -= gravity * deltaTime;
+        x[i][j] += vx[i][j] * deltaTime;
+        y[i][j] += vy[i][j] * deltaTime;
+        z[i][j] += vz[i][j] * deltaTime;
+        time[i][j] += deltaTime;
+      }
+      for (int j = (int)x[i].size() - 1; j >= 0; j--)
+      {
+        if (time[i][j] > TTL)
+        {
+          x[i].erase(x[i].begin() + j);
+          y[i].erase(y[i].begin() + j);
+          z[i].erase(z[i].begin() + j);
+          vx[i].erase(vx[i].begin() + j);
+          vy[i].erase(vy[i].begin() + j);
+          vz[i].erase(vz[i].begin() + j);
+          time[i].erase(time[i].begin() + j);
+        }
       }
     }
   }
@@ -204,8 +224,8 @@ unsigned int make_shader(const std::string &vertex_filepath,
 GLuint loadBMP(const char *path)
 {
   int w, h, channels;
-  stbi_set_flip_vertically_on_load(1);                        
-  unsigned char *data = stbi_load(path, &w, &h, &channels, 4); 
+  stbi_set_flip_vertically_on_load(1);
+  unsigned char *data = stbi_load(path, &w, &h, &channels, 4);
   if (!data)
   {
     printf("Cannot load %s\n", path);
@@ -228,7 +248,11 @@ int main()
   Camera camera(glm::vec3(50.0f, 50.0f, 50.0f), glm::vec3(0.0f, 0.0f, 0.0f),
                 glm::vec3(0.0f, 1.0f, 0.0f));
 
-  Scene scene(&camera, glm::vec3(0.0f, 10.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 100, 100.0f, 5.0f);
+  std::vector<glm::vec3> positions;
+  positions.push_back(glm::vec3(0.0f, 0.0f, 0.0f));
+  positions.push_back(glm::vec3(200.0f, 0.0f, 0.0f));
+  positions.push_back(glm::vec3(-200.0f, 0.0f, 0.0f));
+  Scene scene(&camera, positions, glm::vec3(0.0f, 10.0f, 0.0f), 100, 100.0f, 5.0f);
 
   if (!glfwInit())
     return -1;
@@ -263,7 +287,7 @@ int main()
   double yPrev = 1080.0 / 2;
   double sensitivity = 0.09;
   bool pause = false;
-  glfwGetCursorPos(window, &xPrev, &yPrev); 
+  glfwGetCursorPos(window, &xPrev, &yPrev);
   while (!glfwWindowShouldClose(window))
   {
     static double lastTime = glfwGetTime();
@@ -278,7 +302,7 @@ int main()
     if (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS)
     {
       pause = true;
-    }    
+    }
     if (glfwGetKey(window, GLFW_KEY_O) == GLFW_PRESS)
     {
       pause = false;
@@ -360,17 +384,21 @@ int main()
                        glm::value_ptr(view));
     glUniformMatrix4fv(glGetUniformLocation(billboardShader, "projection"), 1, GL_FALSE,
                        glm::value_ptr(projection));
-      glUniform3fv(glGetUniformLocation(billboardShader, "eye"), 1, glm::value_ptr(camera.eye));
+    glUniform3fv(glGetUniformLocation(billboardShader, "eye"), 1, glm::value_ptr(camera.eye));
     glUniform2f(glGetUniformLocation(billboardShader, "size"), 5.0f, 5.0f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, billboardTex);
     glBindVertexArray(billVAO);
     for (int i = 0; i < scene.x.size(); i++)
     {
-      glUniform3f(glGetUniformLocation(billboardShader, "center"), scene.x[i],
-                  scene.y[i],
-                  scene.z[i]);
-      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      for (int j = 0; j < scene.x[i].size(); j++)
+      {
+        cout << i << " " << j << " x: " << scene.x[i][j] << " y: " << scene.y[i][j] << " z: " << scene.z[i][j] << endl;
+        glUniform3f(glGetUniformLocation(billboardShader, "center"), scene.x[i][j],
+                    scene.y[i][j],
+                    scene.z[i][j]);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      }
     }
 
     glfwSwapBuffers(window);
