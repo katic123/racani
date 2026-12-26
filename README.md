@@ -7,5 +7,5 @@
 
 
 
-# Prva laboratorijska vjezba
+# Druga laboratorijska vjezba
 
