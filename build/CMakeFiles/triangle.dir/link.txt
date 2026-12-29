@@ -1,1 +1,0 @@
-/usr/sbin/c++ -g -Wl,--dependency-file=CMakeFiles/triangle.dir/link.d CMakeFiles/triangle.dir/main.cpp.o CMakeFiles/triangle.dir/glad/src/glad.c.o -o triangle  /usr/lib/libglfw.so.3.5 -ldl /usr/lib/libGLX.so /usr/lib/libOpenGL.so

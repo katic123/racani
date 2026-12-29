@@ -1,3 +1,0 @@
-/home/leon/Desktop/1SEM/RACANI/samostalna/build/CMakeFiles/triangle.dir
-/home/leon/Desktop/1SEM/RACANI/samostalna/build/CMakeFiles/edit_cache.dir
-/home/leon/Desktop/1SEM/RACANI/samostalna/build/CMakeFiles/rebuild_cache.dir
